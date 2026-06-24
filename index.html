@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+<meta name="theme-color" content="#0d1014" />
+<title>AWB Packing Scanner</title>
+<style>
+  :root{
+    --bg:#0d1014; --surface:#161b22; --surface2:#1d242e; --line:#2a323d;
+    --text:#eaeef3; --muted:#9aa4b1;
+    --idle:#3a4555; --ok:#1fd97a; --warn:#ffb020; --bad:#ff5d5d; --accent:#3d8bfd;
+    --font-sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    --font-mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;}
+  body{
+    background:var(--bg);color:var(--text);font-family:var(--font-sans);
+    display:flex;flex-direction:column;min-height:100dvh;
+    padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);
+    overscroll-behavior:none;
+  }
+  button{font-family:inherit;cursor:pointer;border:none;}
+  input{font-family:inherit;}
+
+  /* ---------- top bar ---------- */
+  .bar{
+    display:flex;align-items:center;gap:10px;padding:12px 16px;
+    border-bottom:1px solid var(--line);background:var(--surface);
+  }
+  .logo{
+    width:26px;height:26px;border-radius:7px;flex:0 0 auto;
+    background:linear-gradient(135deg,#2ee188,#19b3ff);
+    display:grid;place-items:center;color:#06121f;font-weight:800;font-size:13px;
+  }
+  .bar h1{font-size:14px;font-weight:700;letter-spacing:.2px;margin:0;}
+  .bar .who{margin-left:auto;text-align:right;line-height:1.1;}
+  .bar .who b{font-size:13px;}
+  .bar .who small{display:block;color:var(--muted);font-size:11px;}
+  .count{
+    font-family:var(--font-mono);font-weight:700;font-size:13px;
+    background:var(--surface2);border:1px solid var(--line);border-radius:999px;
+    padding:4px 10px;margin-left:10px;
+  }
+  .count b{color:var(--ok);}
+
+  /* ---------- screens ---------- */
+  .screen{flex:1;display:none;flex-direction:column;min-height:0;}
+  .screen.on{display:flex;}
+
+  /* setup */
+  #setup{justify-content:center;padding:28px 22px;gap:0;}
+  .setup-card{width:100%;max-width:420px;margin:0 auto;}
+  .kicker{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin:0 0 6px;}
+  .title{font-size:26px;font-weight:800;line-height:1.1;margin:0 0 22px;}
+  label{display:block;font-size:12px;color:var(--muted);margin:0 0 7px;letter-spacing:.3px;}
+  .field{margin-bottom:18px;}
+  input[type=text],input[type=url],select{
+    width:100%;background:var(--surface);border:1px solid var(--line);color:var(--text);
+    border-radius:12px;padding:15px 16px;font-size:17px;outline:none;transition:border-color .15s;
+  }
+  input:focus,select:focus{border-color:var(--accent);}
+  select{
+    -webkit-appearance:none;appearance:none;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='%239aa4b1' stroke-width='2'><path d='M6 9l6 6 6-6'/></svg>");
+    background-repeat:no-repeat;background-position:right 14px center;padding-right:44px;
+  }
+  select:invalid{color:var(--muted);}
+  .hint{font-size:12px;color:var(--muted);margin-top:7px;line-height:1.45;}
+  .btn{
+    width:100%;background:var(--accent);color:#04101f;font-weight:800;font-size:17px;
+    border-radius:12px;padding:16px;letter-spacing:.3px;transition:opacity .15s,transform .05s;
+  }
+  .btn:active{transform:scale(.99);}
+  .btn:disabled{opacity:.4;cursor:not-allowed;}
+  .btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:600;}
+  .saved-url{font-family:var(--font-mono);font-size:11px;color:var(--muted);word-break:break-all;margin-top:6px;}
+  .linkish{background:none;color:var(--accent);font-size:12px;padding:0;margin-top:8px;text-decoration:underline;}
+
+  /* ---------- scan stage ---------- */
+  #scan{padding:0;}
+  .stage{
+    position:relative;width:100%;background:#000;flex:0 0 auto;
+    aspect-ratio:3/4;max-height:62dvh;overflow:hidden;
+  }
+  #reader{position:absolute;inset:0;}
+  #reader video{width:100%!important;height:100%!important;object-fit:cover!important;}
+  /* thick, always-visible frame */
+  .frame{
+    position:absolute;inset:0;pointer-events:none;z-index:3;
+    border:7px solid var(--idle);border-radius:4px;
+    box-shadow:inset 0 0 0 2px rgba(0,0,0,.35);
+    transition:border-color .12s ease, box-shadow .12s ease;
+  }
+  .tint{
+    position:absolute;inset:0;pointer-events:none;z-index:2;opacity:0;
+    background:var(--ok);transition:opacity .25s ease;
+  }
+  /* scan reticle */
+  .reticle{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:78%;height:34%;z-index:4;pointer-events:none;
+    border-radius:8px;box-shadow:0 0 0 100vmax rgba(0,0,0,.28);
+  }
+  .reticle .line{
+    position:absolute;left:6%;right:6%;height:2px;top:50%;
+    background:linear-gradient(90deg,transparent,var(--accent),transparent);
+    animation:sweep 2s ease-in-out infinite;
+  }
+  @keyframes sweep{0%,100%{top:14%}50%{top:86%}}
+  .corner{position:absolute;width:22px;height:22px;border:3px solid rgba(255,255,255,.85);}
+  .corner.tl{left:-2px;top:-2px;border-right:none;border-bottom:none;border-radius:6px 0 0 0;}
+  .corner.tr{right:-2px;top:-2px;border-left:none;border-bottom:none;border-radius:0 6px 0 0;}
+  .corner.bl{left:-2px;bottom:-2px;border-right:none;border-top:none;border-radius:0 0 0 6px;}
+  .corner.br{right:-2px;bottom:-2px;border-left:none;border-top:none;border-radius:0 0 6px 0;}
+
+  /* success / dup / error states on stage */
+  .stage.ok .frame{border-color:var(--ok);box-shadow:inset 0 0 0 2px var(--ok),0 0 40px rgba(31,217,122,.55);}
+  .stage.ok .tint{opacity:.42;background:var(--ok);}
+  .stage.ok .reticle{display:none;}
+  .stage.dup .frame{border-color:var(--warn);box-shadow:inset 0 0 0 2px var(--warn),0 0 40px rgba(255,176,32,.55);}
+  .stage.dup .tint{opacity:.40;background:var(--warn);}
+  .stage.dup .reticle{display:none;}
+  .stage.bad .frame{border-color:var(--bad);box-shadow:inset 0 0 0 2px var(--bad);}
+  .stage.bad .tint{opacity:.32;background:var(--bad);}
+  /* ignored: read something, but it isn't a tracking number → not logged */
+  .stage.ig .frame{border-color:var(--bad);box-shadow:inset 0 0 0 2px var(--bad);}
+  .stage.ig .tint{opacity:.30;background:var(--bad);}
+  .stage.ig .reticle{display:none;}
+
+  /* big banner over stage */
+  .banner{
+    position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);z-index:5;
+    text-align:center;font-weight:900;letter-spacing:1px;opacity:0;transition:opacity .12s;
+    text-shadow:0 2px 14px rgba(0,0,0,.6);pointer-events:none;
+  }
+  .banner .big{font-size:40px;line-height:1;}
+  .banner .code{font-family:var(--font-mono);font-size:18px;margin-top:8px;background:rgba(0,0,0,.35);
+    display:inline-block;padding:5px 12px;border-radius:8px;}
+  .stage.ok .banner,.stage.dup .banner,.stage.bad .banner,.stage.ig .banner{opacity:1;}
+
+  /* controls under camera */
+  .controls{display:flex;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface);}
+  .controls .btn{flex:1;font-size:15px;padding:13px;}
+  .ctl-stop{background:var(--surface2);color:var(--text);border:1px solid var(--line);}
+  .ctl-manual{background:var(--surface2);color:var(--text);border:1px solid var(--line);}
+
+  /* log */
+  .log-head{display:flex;align-items:center;padding:12px 16px 8px;}
+  .log-head h2{font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin:0;}
+  .log-head .clr{margin-left:auto;background:none;color:var(--muted);font-size:12px;text-decoration:underline;padding:0;}
+  .log{flex:1;overflow-y:auto;padding:0 12px 18px;-webkit-overflow-scrolling:touch;}
+  .row{
+    display:flex;align-items:center;gap:12px;background:var(--surface);
+    border:1px solid var(--line);border-left-width:4px;border-radius:11px;padding:11px 13px;margin:8px 4px;
+  }
+  .row.s-ok{border-left-color:var(--ok);}
+  .row.s-dup{border-left-color:var(--warn);}
+  .row.s-pending{border-left-color:var(--muted);}
+  .row.s-failed{border-left-color:var(--bad);}
+  .row .code{font-family:var(--font-mono);font-size:16px;font-weight:600;letter-spacing:.5px;}
+  .row .meta{font-size:11px;color:var(--muted);margin-top:2px;}
+  .row .right{margin-left:auto;text-align:right;flex:0 0 auto;}
+  .tag{font-size:10px;font-weight:800;letter-spacing:.6px;padding:3px 8px;border-radius:999px;text-transform:uppercase;}
+  .tag.ok{background:rgba(31,217,122,.15);color:var(--ok);}
+  .tag.dup{background:rgba(255,176,32,.16);color:var(--warn);}
+  .tag.pending{background:rgba(154,164,177,.16);color:var(--muted);}
+  .tag.failed{background:rgba(255,93,93,.16);color:var(--bad);}
+  .retry{display:block;margin-top:6px;background:var(--bad);color:#170303;font-weight:800;font-size:11px;
+    padding:5px 10px;border-radius:8px;}
+  .empty{color:var(--muted);text-align:center;font-size:13px;padding:34px 20px;line-height:1.5;}
+
+  /* manual entry sheet */
+  .modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:none;align-items:flex-end;}
+  .modal.on{display:flex;}
+  .sheet{width:100%;background:var(--surface);border-radius:18px 18px 0 0;padding:22px 18px calc(22px + env(safe-area-inset-bottom));
+    border-top:1px solid var(--line);}
+  .sheet h3{margin:0 0 14px;font-size:17px;}
+  .sheet .row2{display:flex;gap:10px;margin-top:12px;}
+  .sheet .row2 .btn{flex:1;font-size:15px;}
+
+  .toast{
+    position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);
+    background:var(--surface2);border:1px solid var(--line);color:var(--text);
+    padding:11px 16px;border-radius:999px;font-size:13px;z-index:60;opacity:0;transition:all .2s;pointer-events:none;white-space:nowrap;
+  }
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0);}
+</style>
+</head>
+<body>
+
+<!-- ============ TOP BAR ============ -->
+<div class="bar">
+  <div class="logo">A</div>
+  <h1>Packing Scanner</h1>
+  <div class="who" id="whoBox" style="display:none">
+    <b id="whoName">—</b><small>Packer</small>
+  </div>
+  <div class="count" id="countBox" style="display:none">Scanned <b id="countNum">0</b></div>
+</div>
+
+<!-- ============ SETUP SCREEN ============ -->
+<section id="setup" class="screen on">
+  <div class="setup-card">
+    <p class="kicker">Fulfillment</p>
+    <h1 class="title">Scan AWBs into the sheet</h1>
+
+    <div class="field" id="urlField">
+      <label for="urlInput">Google Sheet connection</label>
+      <input id="urlInput" type="url" inputmode="url" autocomplete="off" autocapitalize="off"
+             placeholder="Paste your Apps Script /exec URL" />
+      <div class="hint">One-time setup. Paste the Web App URL from the Apps Script deployment (ends in <b>/exec</b>). It saves on this device.</div>
+    </div>
+    <div class="field" id="urlSavedRow" style="display:none">
+      <label>Connected to sheet</label>
+      <div class="saved-url" id="savedUrl"></div>
+      <button class="linkish" id="changeUrl">Change connection</button>
+    </div>
+
+    <div class="field">
+      <label for="nameSelect">Packer</label>
+      <select id="nameSelect" required>
+        <option value="" disabled selected>Select packer</option>
+        <option>Nady</option>
+        <option>Gom3a</option>
+        <option>Hussein Hanafi</option>
+        <option>Hussein Abdel</option>
+        <option>Mahdy</option>
+        <option>Hamza</option>
+      </select>
+      <div class="hint">Logged with every scan this session.</div>
+    </div>
+
+    <button class="btn" id="startBtn" disabled>Start scanning</button>
+  </div>
+</section>
+
+<!-- ============ SCAN SCREEN ============ -->
+<section id="scan" class="screen">
+  <div class="stage" id="stage">
+    <div id="reader"></div>
+    <div class="tint"></div>
+    <div class="reticle">
+      <span class="corner tl"></span><span class="corner tr"></span>
+      <span class="corner bl"></span><span class="corner br"></span>
+      <span class="line"></span>
+    </div>
+    <div class="banner" id="banner"><div class="big" id="bannerBig">OK</div><div class="code" id="bannerCode"></div></div>
+    <div class="frame"></div>
+  </div>
+
+  <div class="controls">
+    <button class="btn ctl-manual" id="manualBtn">Enter code</button>
+    <button class="btn ctl-stop" id="stopBtn">End session</button>
+  </div>
+
+  <div class="log-head">
+    <h2>This session</h2>
+    <button class="clr" id="clrBtn">Clear list</button>
+  </div>
+  <div class="log" id="log">
+    <div class="empty" id="logEmpty">Point the camera at the barcode under <b>“Tracking Number”</b>. Hold steady — the frame turns green when it logs.</div>
+  </div>
+</section>
+
+<!-- manual entry -->
+<div class="modal" id="manualModal">
+  <div class="sheet">
+    <h3>Enter tracking number</h3>
+    <input id="manualInput" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 5843016742" />
+    <div class="row2">
+      <button class="btn ctl-stop" id="manualCancel">Cancel</button>
+      <button class="btn" id="manualSave">Log it</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  /* ---------------- state ---------------- */
+  var SCRIPT_URL = "";
+  var PACKER = "";
+  var scanner = null;
+  var running = false;
+  var count = 0;
+  var seen = new Set();          // tracking numbers accepted this session (for dup warning)
+  var lastCode = "", lastAt = 0; // cooldown
+  var lastReject = "", lastRejectAt = 0;
+  var COOLDOWN = 2500;           // ms before the same code can log again
+  var audioCtx = null;
+
+  /* ----- which scans count as a Tracking Number -----
+     A barcode carries only its encoded value, NOT the printed "Tracking Number"
+     label next to it. So we accept a scan when EITHER:
+       - the decoded text contains "tracking number" or a standalone "TN", OR
+       - it looks like a Bosta tracking number (plain digits, 8–14 long).
+     Everything else (the top "N-05-…" routing barcode, the QR code, junk) is
+     ignored and never logged. Edit these to fit other label formats. */
+  var ACCEPT_PATTERNS = [/tracking\s*number/i, /\btn\b/i];
+  var ACCEPT_NUMERIC  = true;
+  var NUMERIC_MIN = 8, NUMERIC_MAX = 14;
+  function isTrackingNumber(code){
+    var c = code.trim();
+    for (var i=0;i<ACCEPT_PATTERNS.length;i++){ if (ACCEPT_PATTERNS[i].test(c)) return true; }
+    if (ACCEPT_NUMERIC && new RegExp("^[0-9]{"+NUMERIC_MIN+","+NUMERIC_MAX+"}$").test(c)) return true;
+    return false;
+  }
+
+  /* ---------------- helpers ---------------- */
+  function $(id){return document.getElementById(id);}
+  function store(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  function load(k){try{return localStorage.getItem(k)||"";}catch(e){return"";}}
+
+  function toast(msg){
+    var t=$("toast");t.textContent=msg;t.classList.add("on");
+    clearTimeout(toast._t);toast._t=setTimeout(function(){t.classList.remove("on");},1900);
+  }
+
+  /* ---------------- audio + haptics ---------------- */
+  function initAudio(){
+    if(audioCtx) return;
+    try{audioCtx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}
+  }
+  function beep(freq,dur,type,vol){
+    if(!audioCtx) return;
+    if(audioCtx.state==="suspended"){audioCtx.resume();}
+    var o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type=type||"sine";o.frequency.value=freq;
+    g.gain.setValueAtTime(0.0001,audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(vol||0.5,audioCtx.currentTime+0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001,audioCtx.currentTime+dur);
+    o.connect(g);g.connect(audioCtx.destination);
+    o.start();o.stop(audioCtx.currentTime+dur);
+  }
+  function feedbackOk(){ beep(1180,0.10,"square",0.55); setTimeout(function(){beep(1660,0.09,"square",0.5);},90); vibrate(70); }
+  function feedbackDup(){ beep(440,0.16,"sawtooth",0.5); setTimeout(function(){beep(330,0.20,"sawtooth",0.5);},150); vibrate([60,50,60]); }
+  function feedbackBad(){ beep(200,0.22,"square",0.5); vibrate([40,40,40,40,40]); }
+  function vibrate(p){ try{ if(navigator.vibrate) navigator.vibrate(p);}catch(e){} }
+
+  /* ---------------- stage flash ---------------- */
+  var stage=$("stage");
+  function flash(kind,code){
+    stage.classList.remove("ok","dup","bad");
+    $("bannerBig").textContent = kind==="ok"?"LOGGED":(kind==="dup"?"DUPLICATE":"NO READ");
+    $("bannerCode").textContent = code||"";
+    stage.classList.add(kind);
+    setTimeout(function(){stage.classList.remove("ok","dup","bad");}, kind==="ok"?750:1000);
+  }
+  function flashIgnore(code){
+    stage.classList.remove("ok","dup","bad","ig");
+    $("bannerBig").textContent = "NOT A TN";
+    $("bannerCode").textContent = code;
+    stage.classList.add("ig");
+    setTimeout(function(){stage.classList.remove("ig");}, 950);
+  }
+
+  /* ---------------- log rendering ---------------- */
+  var records=[]; // {id,code,packer,time,status,dup}
+  function fmtTime(d){
+    var h=d.getHours(),m=d.getMinutes(),s=d.getSeconds();
+    return (h<10?"0":"")+h+":"+(m<10?"0":"")+m+":"+(s<10?"0":"")+s;
+  }
+  function renderLog(){
+    var log=$("log");
+    if(!records.length){ log.innerHTML='<div class="empty" id="logEmpty">Point the camera at the barcode under <b>“Tracking Number”</b>. Hold steady — the frame turns green when it logs.</div>'; return; }
+    var html="";
+    for(var i=records.length-1;i>=0;i--){
+      var r=records[i];
+      var tag = r.status==="pending"?'<span class="tag pending">Sending…</span>'
+             : r.status==="failed"?'<span class="tag failed">Failed</span>'
+             : r.dup?'<span class="tag dup">Duplicate</span>'
+             : '<span class="tag ok">Logged</span>';
+      var retry = r.status==="failed"?'<button class="retry" data-id="'+r.id+'">Retry</button>':'';
+      var cls = r.status==="pending"?"s-pending":r.status==="failed"?"s-failed":r.dup?"s-dup":"s-ok";
+      html+='<div class="row '+cls+'"><div><div class="code">'+escapeHtml(r.code)+'</div>'
+          +'<div class="meta">'+r.time+' · '+escapeHtml(r.packer)+'</div></div>'
+          +'<div class="right">'+tag+retry+'</div></div>';
+    }
+    log.innerHTML=html;
+    var btns=log.querySelectorAll(".retry");
+    for(var j=0;j<btns.length;j++){ btns[j].addEventListener("click",function(e){ retry(e.target.getAttribute("data-id")); }); }
+  }
+  function escapeHtml(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c];});}
+
+  /* ---------------- send via JSONP ---------------- */
+  function send(rec){
+    var cb="cb_"+rec.id+"_"+Math.floor(Math.random()*1e6);
+    var done=false;
+    var s=document.createElement("script");
+    var timer=setTimeout(function(){ if(done)return; cleanup(); rec.status="failed"; renderLog(); }, 12000);
+    function cleanup(){ done=true; clearTimeout(timer); try{delete window[cb];}catch(e){window[cb]=undefined;} if(s.parentNode)s.parentNode.removeChild(s); }
+    window[cb]=function(data){
+      if(done)return; cleanup();
+      if(data&&data.ok){ rec.status="logged"; if(data.duplicate){ rec.dup=true; } }
+      else { rec.status="failed"; }
+      renderLog();
+    };
+    s.onerror=function(){ if(done)return; cleanup(); rec.status="failed"; renderLog(); };
+    s.src=SCRIPT_URL+"?callback="+cb+"&tracking="+encodeURIComponent(rec.code)
+        +"&packer="+encodeURIComponent(rec.packer)+"&t="+Date.now();
+    document.body.appendChild(s);
+  }
+  function retry(id){
+    for(var i=0;i<records.length;i++){ if(String(records[i].id)===String(id)){ records[i].status="pending"; renderLog(); send(records[i]); break; } }
+  }
+
+  /* ---------------- accept a scan ---------------- */
+  function accept(raw, fromManual){
+    var code=(raw||"").toString().trim();
+    if(!code) return;
+    var now=Date.now();
+
+    // gate: only log real tracking numbers (camera scans, not manual entries)
+    if(!fromManual && !isTrackingNumber(code)){
+      if(code===lastReject && (now-lastRejectAt)<COOLDOWN) return; // don't spam while it sits in frame
+      lastReject=code; lastRejectAt=now;
+      feedbackBad();
+      flashIgnore(code);
+      toast("Ignored — not a tracking barcode");
+      return;
+    }
+
+    if(code===lastCode && (now-lastAt)<COOLDOWN) return; // ignore the same held barcode
+    lastCode=code; lastAt=now;
+
+    var isDup = seen.has(code);
+    seen.add(code);
+    count++; $("countNum").textContent=count;
+
+    var rec={ id:now+"_"+count, code:code, packer:PACKER, time:fmtTime(new Date()), status:"pending", dup:isDup };
+    records.push(rec);
+    renderLog();
+    $("log").scrollTop=0;
+
+    if(isDup){ feedbackDup(); flash("dup",code); }
+    else { feedbackOk(); flash("ok",code); }
+
+    send(rec);
+  }
+
+  /* ---------------- scanner ---------------- */
+  function startScanner(){
+    if(typeof Html5Qrcode==="undefined"){ toast("Scanner library didn’t load — check connection"); return; }
+    scanner=new Html5Qrcode("reader",{
+      formatsToSupport:[
+        Html5QrcodeSupportedFormats.CODE_128,
+        Html5QrcodeSupportedFormats.CODE_39,
+        Html5QrcodeSupportedFormats.CODE_93,
+        Html5QrcodeSupportedFormats.EAN_13,
+        Html5QrcodeSupportedFormats.EAN_8,
+        Html5QrcodeSupportedFormats.UPC_A,
+        Html5QrcodeSupportedFormats.ITF,
+        Html5QrcodeSupportedFormats.QR_CODE
+      ],
+      verbose:false
+    });
+    var config={
+      fps:12,
+      qrbox:function(vw,vh){ var w=Math.floor(Math.min(vw,vh)*0.82); return {width:Math.min(vw-20,Math.max(220,w)), height:Math.floor(vh*0.34)}; },
+      aspectRatio:0.75,
+      experimentalFeatures:{useBarCodeDetectorIfSupported:true}
+    };
+    scanner.start({facingMode:"environment"}, config,
+      function(text){ accept(text); },
+      function(){} // per-frame decode failures: ignore
+    ).then(function(){ running=true; }).catch(function(err){
+      toast("Camera blocked. Allow camera access, then retry.");
+      console.error(err);
+    });
+  }
+  function stopScanner(cb){
+    if(scanner && running){
+      scanner.stop().then(function(){ running=false; try{scanner.clear();}catch(e){} cb&&cb(); })
+                    .catch(function(){ running=false; cb&&cb(); });
+    } else { cb&&cb(); }
+  }
+
+  /* ---------------- setup screen logic ---------------- */
+  var urlInput=$("urlInput"), nameSelect=$("nameSelect"), startBtn=$("startBtn");
+
+  function refreshSetup(){
+    var savedUrl=load("awb_url");
+    if(savedUrl){
+      $("urlField").style.display="none";
+      $("urlSavedRow").style.display="block";
+      $("savedUrl").textContent=savedUrl;
+      urlInput.value=savedUrl;
+    } else {
+      $("urlField").style.display="block";
+      $("urlSavedRow").style.display="none";
+    }
+    var savedName=load("awb_name");
+    if(savedName){
+      for(var i=0;i<nameSelect.options.length;i++){ if(nameSelect.options[i].value===savedName){ nameSelect.value=savedName; break; } }
+    }
+    validate();
+  }
+  function currentUrl(){ var saved=load("awb_url"); return saved || urlInput.value.trim(); }
+  function validate(){
+    var ok = /^https:\/\/script\.google\.com\/.+\/exec/.test(currentUrl()) && nameSelect.value.trim().length>0;
+    startBtn.disabled=!ok;
+  }
+  urlInput.addEventListener("input",validate);
+  nameSelect.addEventListener("change",validate);
+  $("changeUrl").addEventListener("click",function(){ store("awb_url",""); refreshSetup(); urlInput.focus(); });
+
+  startBtn.addEventListener("click",function(){
+    initAudio();                       // user gesture → audio allowed
+    SCRIPT_URL=currentUrl();
+    PACKER=nameSelect.value.trim();
+    store("awb_url",SCRIPT_URL);
+    store("awb_name",PACKER);
+    $("whoName").textContent=PACKER;
+    $("whoBox").style.display="block";
+    $("countBox").style.display="inline-block";
+    $("setup").classList.remove("on");
+    $("scan").classList.add("on");
+    startScanner();
+  });
+
+  /* ---------------- scan screen controls ---------------- */
+  $("stopBtn").addEventListener("click",function(){
+    stopScanner(function(){
+      $("scan").classList.remove("on");
+      $("setup").classList.add("on");
+      $("whoBox").style.display="none";
+      $("countBox").style.display="none";
+    });
+  });
+  $("clrBtn").addEventListener("click",function(){ records=[]; renderLog(); });
+
+  // manual entry
+  $("manualBtn").addEventListener("click",function(){ $("manualModal").classList.add("on"); setTimeout(function(){$("manualInput").focus();},80); });
+  $("manualCancel").addEventListener("click",function(){ $("manualModal").classList.remove("on"); $("manualInput").value=""; });
+  $("manualSave").addEventListener("click",function(){
+    var v=$("manualInput").value.trim();
+    if(!v){ return; }
+    $("manualModal").classList.remove("on"); $("manualInput").value="";
+    lastCode=""; // bypass cooldown for manual
+    accept(v,true);
+  });
+  $("manualInput").addEventListener("keydown",function(e){ if(e.key==="Enter"){ $("manualSave").click(); } });
+
+  // keep camera sane on tab hide
+  document.addEventListener("visibilitychange",function(){
+    if(document.hidden && scanner && running){ scanner.pause(true); }
+    else if(!document.hidden && scanner && running){ try{scanner.resume();}catch(e){} }
+  });
+
+  refreshSetup();
+})();
+</script>
+</body>
+</html>
